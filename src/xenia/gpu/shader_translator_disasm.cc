@@ -258,7 +258,9 @@ void ParsedVertexFetchInstruction::Disassemble(StringBuffer* out) const {
     const char* name;
   } kVertexFetchDataFormats[0xff] = {
 #define TYPE(id) \
-  { #id }
+  {              \
+    #id          \
+  }
       {0},
       {0},
       {0},
