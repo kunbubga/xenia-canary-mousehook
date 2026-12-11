@@ -37,9 +37,19 @@ if sys.platform == 'linux':
 
 
 def import_subprocess_environment(args):
-    popen = subprocess.Popen(
-        args, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    if not args:
+        return False
+
+    try:
+        popen = subprocess.Popen(
+            args, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    except (OSError, TypeError):
+        return False
+
     variables, _ = popen.communicate()
+    if variables is None:
+        return popen.returncode == 0
+
     envvars_to_save = (
         'devenvdir',
         'include',
@@ -61,6 +71,7 @@ def import_subprocess_environment(args):
                     setting = os.path.dirname(sys.executable) + os.pathsep + setting
                 os.environ[var.upper()] = setting
                 break
+    return popen.returncode == 0
 
 
 def import_vs_environment():
@@ -78,18 +89,23 @@ def import_vs_environment():
     install_path = None
     env_tool_args = None
 
-    vswhere = subprocess.check_output(
-        'tools/vswhere/vswhere.exe -version "[15,)" -latest -prerelease -format json -utf8 -products '
-        "Microsoft.VisualStudio.Product.Enterprise "
-        "Microsoft.VisualStudio.Product.Professional "
-        "Microsoft.VisualStudio.Product.Community "
-        "Microsoft.VisualStudio.Product.BuildTools",
-        shell=False,
-        universal_newlines=True,
-        encoding="utf-8",
-    )
-    if vswhere:
-        vswhere = json.loads(vswhere)
+    try:
+        vswhere = subprocess.check_output(
+            'tools/vswhere/vswhere.exe -version "[15,)" -latest -prerelease -format json -utf8 -products '
+            "Microsoft.VisualStudio.Product.Enterprise "
+            "Microsoft.VisualStudio.Product.Professional "
+            "Microsoft.VisualStudio.Product.Community "
+            "Microsoft.VisualStudio.Product.BuildTools",
+            shell=False,
+            universal_newlines=True,
+            encoding="utf-8",
+        )
+        if vswhere:
+            vswhere = json.loads(vswhere)
+        else:
+            vswhere = []
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+        return None
     if vswhere and len(vswhere) > 0:
         version = int(vswhere[0].get("catalog", {}).get("productLineVersion", 2017))
         install_path = vswhere[0].get("installationPath", None)
@@ -99,19 +115,22 @@ def import_vs_environment():
             version = 2015
             vcvars_path = os.environ['VS140COMNTOOLS']
             vcvars_path = os.path.join(vcvars_path, '..\\..\\vc\\vcvarsall.bat')
-            env_tool_args = [vcvars_path, 'x64', '&&', 'set']
-    else:
+            if os.path.isfile(vcvars_path):
+                env_tool_args = [vcvars_path, 'x64', '&&', 'set']
+    elif install_path:
         vsdevcmd_path = os.path.join(install_path, 'Common7\\Tools\\VsDevCmd.bat')
         if os.path.isfile(vsdevcmd_path) and os.access(vsdevcmd_path, os.X_OK):
             env_tool_args = [vsdevcmd_path, '-arch=amd64', '-host_arch=amd64', '&&', 'set']
         else:
             vcvars_path = os.path.join(install_path, 'VC\\Auxiliary\\Build\\vcvarsall.bat')
-            env_tool_args = [vcvars_path, 'x64', '&&', 'set']
+            if os.path.isfile(vcvars_path):
+                env_tool_args = [vcvars_path, 'x64', '&&', 'set']
 
-    if version == 0:
+    if version == 0 or not env_tool_args:
         return None
 
-    import_subprocess_environment(env_tool_args)
+    if not import_subprocess_environment(env_tool_args):
+        return None
     os.environ['VSVERSION'] = str(version)
     return version
 
