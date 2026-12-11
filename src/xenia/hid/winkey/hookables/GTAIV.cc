@@ -19,6 +19,7 @@
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xmodule.h"
 #include "xenia/kernel/xthread.h"
+#include "xenia/memory.h"
 #include "xenia/xbox.h"
 
 using namespace xe::kernel;
@@ -28,6 +29,11 @@ DECLARE_bool(invert_y);
 DECLARE_bool(invert_x);
 #define DTOR 0.01745329251
 const uint32_t kTitleIdGTAIV = 0x545407F2;
+constexpr uint32_t kCenterFlagAddress = 0x91C0ECD4;
+constexpr uint32_t kCameraAddXAddress = 0x91C0ECD8;
+constexpr uint32_t kCameraAddYAddress = 0x91C0ECE0;
+constexpr uint32_t kCameraDataEndAddress =
+    kCameraAddYAddress + static_cast<uint32_t>(sizeof(xe::be<double>) - 1);
 
 namespace xe {
 namespace hid {
@@ -78,14 +84,21 @@ bool GTAIVGame::DoHooks(uint32_t user_index, RawInputState& input_state,
     return false;
   }
 
-  xe::be<double>* add_x =
-      kernel_memory()->TranslateVirtual<xe::be<double>*>(0x91C0ECD8);
+  auto* memory = kernel_memory();
+  auto* game_heap = memory->LookupHeap(kCenterFlagAddress);
+  if (!game_heap ||
+      game_heap->QueryRangeAccess(kCenterFlagAddress, kCameraDataEndAddress) !=
+          xe::memory::PageAccess::kReadWrite) {
+    return false;
+  }
 
+  xe::be<double>* add_x =
+      memory->TranslateVirtual<xe::be<double>*>(kCameraAddXAddress);
   xe::be<double>* add_y =
-      kernel_memory()->TranslateVirtual<xe::be<double>*>(0x91C0ECE0);
+      memory->TranslateVirtual<xe::be<double>*>(kCameraAddYAddress);
 
   xe::be<uint8_t>* center_flag =
-      kernel_memory()->TranslateVirtual<xe::be<uint8_t>*>(0x91C0ECD4);
+      memory->TranslateVirtual<xe::be<uint8_t>*>(kCenterFlagAddress);
   HandleCenterFlag(center_flag, input_state);
   double camx = *add_x;
   double camy = *add_y;
@@ -110,17 +123,17 @@ void GTAIVGame::HandleCenterFlag(xe::be<uint8_t>* center_flag,
     return;
   }
 
+  const auto now = std::chrono::steady_clock::now();
+
   // Detect mouse movement
   if (input_state.mouse.x_delta != 0 || input_state.mouse.y_delta != 0) {
-    last_movement_time = std::chrono::steady_clock::now();
-
+    last_movement_time = now;
     *center_flag = 1;
-  }
-
-  // Check if 5 seconds have passed since the last movement
-  if (std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - last_movement_time)
-          .count() >= 1250) {
+  } else if (last_movement_time == std::chrono::steady_clock::time_point{}) {
+    last_movement_time = now;
+  } else if (std::chrono::duration_cast<std::chrono::milliseconds>(
+                 now - last_movement_time)
+                 .count() >= 1250) {
     *center_flag = 0;
   }
 }
