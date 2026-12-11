@@ -1,3 +1,4 @@
+this fork doesnt work. look away pls still wip (gta4 mousehook test)
 # Mousehook
 
 This is a fork of [emoose's Xenia build](https://github.com/emoose/xenia) as originally [ported to Canary by Marcelo20XX](https://www.reddit.com/r/emulation/comments/qppb6d/goldeneye_xbla_with_updated_xenia_canary_mousehook/).
